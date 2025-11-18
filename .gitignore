@@ -19,3 +19,8 @@ build/
 
 # herramientas de IA / specs
 .specify/cache/
+
+# Agentes
+.codex/
+.claude/
+.serena/
