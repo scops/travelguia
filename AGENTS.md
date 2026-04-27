@@ -45,6 +45,14 @@ Aplicación donde los usuarios pueden:
 - Memoria de primer nivel: este archivo `AGENTS.md` y `CLAUDE.md`.
 - Memoria de largo plazo: código, documentación y contexto indexado por Serena MCP.
 
+## Entorno de curso (Codespaces) — MCPs desactivados
+
+Cuando este repo se usa como template del curso de IA + agentes (módulo 3) en GitHub Codespaces:
+
+- **No hay MCPs disponibles** y no deben proponerse workarounds para activarlos.
+- La memoria de largo plazo de Serena **no aplica** en Codespaces; los agentes deben trabajar solo con el contexto del repo.
+- El stack del curso es Python 3.11 + SDK Anthropic puro. Ver `SETUP-CODESPACES.md` para el setup del alumno y `.devcontainer/devcontainer.json` para la imagen y dependencias.
+
 ## Seguridad by Design (mandato crítico)
 
 Todo el trabajo en este repo (código, infra, ejemplos, documentación) **debe cumplir** las normas de `docs/security/security_guidelines.md`.

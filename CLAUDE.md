@@ -45,6 +45,15 @@ Diseño: mobile-first.
 - Escribir commits pensando en trazabilidad futura.
 - Playwright MCP se usará para E2E.
 
+## Entorno de curso (Codespaces)
+
+Cuando este repo se usa como template del curso de IA + agentes (módulo 3):
+
+- El entorno se levanta con `.devcontainer/devcontainer.json` en GitHub Codespaces.
+- **Los MCPs están DESACTIVADOS en Codespaces a propósito.** No proponer ni invocar `mcp__*`, ni Serena, ni Playwright MCP, ni Chrome DevTools MCP en ese entorno.
+- Stack del curso: Python 3.11 + SDK Anthropic puro (sin LangChain). Node LTS solo para el CLI de Claude Code.
+- La `ANTHROPIC_API_KEY` la aporta cada alumno (ver `SETUP-CODESPACES.md`).
+
 ## Active Technologies
 - Node.js 20 LTS (backend), JavaScript/React 18.x (frontend) + Express.js 4.x, Prisma 5.x, React 18.x, Tailwind CSS 3.x, Leaflet.js (001-mvp-core)
 - PostgreSQL 16 + PostGIS 3.4 extension (001-mvp-core)
