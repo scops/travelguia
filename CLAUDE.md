@@ -44,3 +44,10 @@ Diseño: mobile-first.
 - Serena indexará código + docs de seguridad.
 - Escribir commits pensando en trazabilidad futura.
 - Playwright MCP se usará para E2E.
+
+## Active Technologies
+- Node.js 20 LTS (backend), JavaScript/React 18.x (frontend) + Express.js 4.x, Prisma 5.x, React 18.x, Tailwind CSS 3.x, Leaflet.js (001-mvp-core)
+- PostgreSQL 16 + PostGIS 3.4 extension (001-mvp-core)
+
+## Recent Changes
+- 001-mvp-core: Added Node.js 20 LTS (backend), JavaScript/React 18.x (frontend) + Express.js 4.x, Prisma 5.x, React 18.x, Tailwind CSS 3.x, Leaflet.js

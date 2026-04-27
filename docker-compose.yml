@@ -1,0 +1,79 @@
+version: '3.9'
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: travelguia-backend
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://postgres:dev_password_change_in_prod@db:5432/travelguia_dev
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-CHANGE-IN-PRODUCTION-use-openssl-rand-base64-32}
+      JWT_EXPIRES_IN: 7d
+      PORT: 3000
+      CORS_ORIGINS: http://localhost:5173
+      SMTP_HOST: mailhog
+      SMTP_PORT: 1025
+      SMTP_FROM: noreply@travelguia.example
+      LOG_LEVEL: debug
+    volumes:
+      - ./backend:/app
+      - /app/node_modules
+    depends_on:
+      - db
+      - mailhog
+    command: npm run dev
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: travelguia-frontend
+    ports:
+      - "5173:5173"
+    environment:
+      VITE_API_URL: http://localhost:3000/api/v1
+      VITE_MAP_TILE_URL: https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png
+      VITE_MAP_ATTRIBUTION: © OpenStreetMap contributors
+      VITE_MAP_DEFAULT_LAT: 40.416775
+      VITE_MAP_DEFAULT_LON: -3.703790
+      VITE_MAP_DEFAULT_ZOOM: 6
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    command: npm run dev
+    restart: unless-stopped
+
+  db:
+    image: postgis/postgis:16-3.4
+    container_name: travelguia-db
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: dev_password_change_in_prod
+      POSTGRES_DB: travelguia_dev
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mailhog:
+    image: mailhog/mailhog:latest
+    container_name: travelguia-mailhog
+    ports:
+      - "1025:1025"  # SMTP
+      - "8025:8025"  # Web UI
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+    driver: local

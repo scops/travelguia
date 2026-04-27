@@ -1,0 +1,1292 @@
+openapi: 3.1.0
+info:
+  title: travelguia API
+  version: 1.0.0
+  description: |
+    Mobile-first nature travel platform API for discovering, evaluating, and planning nature experiences.
+
+    **Authentication**: JWT bearer tokens for authenticated endpoints.
+
+    **Public endpoints**: Browse, search, and view experiences without authentication.
+
+    **Authenticated endpoints**: Require JWT token for favorites, reviews, comments.
+
+    **Admin/Organizer endpoints**: Require specific roles in JWT claims.
+
+servers:
+  - url: http://localhost:3000/api/v1
+    description: Local development
+  - url: https://api.travelguia.example/api/v1
+    description: Production
+
+tags:
+  - name: Public
+    description: Endpoints accessible without authentication (FR-016a)
+  - name: Auth
+    description: Authentication and user account management
+  - name: User
+    description: Authenticated user operations (FR-016b)
+  - name: Admin
+    description: Admin and organizer operations (FR-023a)
+
+paths:
+  # ============================================================================
+  # Public Endpoints (no auth required per FR-016a)
+  # ============================================================================
+
+  /experiences:
+    get:
+      summary: Search and browse experiences
+      tags: [Public]
+      description: |
+        Search nature experiences by name, location, category, difficulty.
+        Results ordered by relevance (FR-007a): search term match, proximity, ratings.
+      parameters:
+        - name: q
+          in: query
+          description: Search query for experience name or description (full-text search)
+          schema:
+            type: string
+            example: "hiking cerro"
+        - name: lat
+          in: query
+          description: Latitude for proximity search
+          schema:
+            type: number
+            format: double
+            example: 40.416775
+        - name: lon
+          in: query
+          description: Longitude for proximity search
+          schema:
+            type: number
+            format: double
+            example: -3.703790
+        - name: radius
+          in: query
+          description: Search radius in kilometers
+          schema:
+            type: number
+            format: float
+            default: 50
+            example: 25
+        - name: category
+          in: query
+          description: Filter by category ID
+          schema:
+            type: string
+            format: uuid
+        - name: difficulty
+          in: query
+          description: Filter by difficulty level
+          schema:
+            type: string
+            enum: [EASY, MODERATE, CHALLENGING, EXPERT]
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+            minimum: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+            minimum: 1
+            maximum: 100
+      responses:
+        '200':
+          description: Search results with pagination metadata
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ExperiencePreview'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /experiences/{id}:
+    get:
+      summary: Get experience details
+      tags: [Public]
+      description: |
+        Detailed experience information (FR-008): description, photos, difficulty,
+        safety notes, sustainability data, location, aggregate ratings.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Experience details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExperienceDetail'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /locations/{id}:
+    get:
+      summary: Get location details
+      tags: [Public]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Location details with associated experiences
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocationDetail'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /reviews:
+    get:
+      summary: List reviews for an experience
+      tags: [Public]
+      description: Read reviews chronologically (FR-020). Excludes soft-deleted reviews.
+      parameters:
+        - name: experience
+          in: query
+          required: true
+          description: Experience ID to fetch reviews for
+          schema:
+            type: string
+            format: uuid
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 10
+            maximum: 50
+      responses:
+        '200':
+          description: List of reviews
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Review'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /events:
+    get:
+      summary: List upcoming events
+      tags: [Public]
+      description: |
+        Calendar view of events (FR-025) filterable by date range and location.
+        Events linked to experiences or locations.
+      parameters:
+        - name: startDate
+          in: query
+          description: Start of date range (ISO 8601)
+          schema:
+            type: string
+            format: date-time
+        - name: endDate
+          in: query
+          description: End of date range (ISO 8601)
+          schema:
+            type: string
+            format: date-time
+        - name: locationId
+          in: query
+          description: Filter by location ID
+          schema:
+            type: string
+            format: uuid
+        - name: experienceId
+          in: query
+          description: Filter by experience ID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: List of events
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Event'
+
+  /categories:
+    get:
+      summary: List all categories
+      tags: [Public]
+      description: Available experience categories for filters (FR-004)
+      responses:
+        '200':
+          description: List of categories
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Category'
+
+  # ============================================================================
+  # Authentication Endpoints
+  # ============================================================================
+
+  /auth/register:
+    post:
+      summary: Create new user account
+      tags: [Auth]
+      description: |
+        User registration with email and password (FR-013, FR-014).
+        Password must meet strength requirements (min 8 chars, uppercase, lowercase, number).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                  example: "user@example.com"
+                password:
+                  type: string
+                  format: password
+                  minLength: 8
+                  example: "SecurePass123"
+                displayName:
+                  type: string
+                  maxLength: 100
+                  example: "Ana García"
+      responses:
+        '201':
+          description: Account created successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/User'
+                  token:
+                    type: string
+                    description: JWT access token
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: Email already registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/login:
+    post:
+      summary: User login
+      tags: [Auth]
+      description: Authenticate with email and password (FR-015), returns JWT token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  format: password
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/User'
+                  token:
+                    type: string
+                    description: JWT access token
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/logout:
+    post:
+      summary: User logout
+      tags: [Auth]
+      description: Invalidate current session (JWT revocation)
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Logout successful
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ============================================================================
+  # Authenticated User Endpoints (FR-016b)
+  # ============================================================================
+
+  /users/me:
+    get:
+      summary: Get current user profile
+      tags: [User]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: User profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    patch:
+      summary: Update user profile
+      tags: [User]
+      description: Update profile information and privacy settings (FR-016)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                displayName:
+                  type: string
+                  maxLength: 100
+                profilePhotoUrl:
+                  type: string
+                  format: uri
+                privacyPublicProfile:
+                  type: boolean
+                  description: Make profile publicly visible
+                privacyShareReviews:
+                  type: boolean
+                  description: Share review history publicly
+      responses:
+        '200':
+          description: Profile updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /favorites:
+    get:
+      summary: List user's saved favorites
+      tags: [User]
+      description: View bookmarked experiences (FR-027)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: List of favorites
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Favorite'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    post:
+      summary: Save experience to favorites
+      tags: [User]
+      description: Bookmark an experience (FR-026)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [experienceId]
+              properties:
+                experienceId:
+                  type: string
+                  format: uuid
+      responses:
+        '201':
+          description: Favorite saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Favorite'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Experience already favorited
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /favorites/{id}:
+    delete:
+      summary: Remove favorite
+      tags: [User]
+      description: Remove bookmarked experience (FR-027)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Favorite removed
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /reviews/{id}:
+    patch:
+      summary: Edit review
+      tags: [User]
+      description: |
+        Edit review within 24 hours of publication (FR-019a).
+        Updates editedAt timestamp.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                rating:
+                  type: integer
+                  minimum: 1
+                  maximum: 5
+                reviewText:
+                  type: string
+                  maxLength: 500
+      responses:
+        '200':
+          description: Review updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Review'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Edit window expired (>24 hours)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      summary: Delete review
+      tags: [User]
+      description: |
+        Delete review at any time (FR-019b).
+        Soft delete: sets deletedAt timestamp.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Review deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    post:
+      summary: Create review
+      tags: [User]
+      description: |
+        Submit rating and review for experience (FR-018, FR-019).
+        Rating 1-5 stars, review text max 500 chars.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [experienceId, rating]
+              properties:
+                experienceId:
+                  type: string
+                  format: uuid
+                rating:
+                  type: integer
+                  minimum: 1
+                  maximum: 5
+                reviewText:
+                  type: string
+                  maxLength: 500
+      responses:
+        '201':
+          description: Review created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Review'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /comments:
+    post:
+      summary: Add comment to experience
+      tags: [User]
+      description: |
+        Share tips and updates on experience (FR-021).
+        Comment text max 280 chars.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [experienceId, commentText]
+              properties:
+                experienceId:
+                  type: string
+                  format: uuid
+                commentText:
+                  type: string
+                  maxLength: 280
+      responses:
+        '201':
+          description: Comment created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Comment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /visit-history:
+    get:
+      summary: Get user's visit history
+      tags: [User]
+      description: List visits with consent (FR-028, FR-029)
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Visit history
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/VisitHistory'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    delete:
+      summary: Delete all visit history
+      tags: [User]
+      description: Clear visit history (FR-029)
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Visit history cleared
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ============================================================================
+  # Admin/Organizer Endpoints (FR-023a)
+  # ============================================================================
+
+  /events/create:
+    post:
+      summary: Create event
+      tags: [Admin]
+      description: |
+        Create event linked to Experience OR Location (FR-023).
+        Requires ORGANIZER or ADMIN role.
+        Mutually exclusive: provide experienceId OR locationId, not both.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, description, eventDate]
+              properties:
+                title:
+                  type: string
+                  maxLength: 200
+                description:
+                  type: string
+                  maxLength: 1000
+                eventDate:
+                  type: string
+                  format: date-time
+                duration:
+                  type: integer
+                  description: Duration in minutes
+                  minimum: 1
+                experienceId:
+                  type: string
+                  format: uuid
+                  description: Link to experience (mutually exclusive with locationId)
+                locationId:
+                  type: string
+                  format: uuid
+                  description: Link to location (mutually exclusive with experienceId)
+      responses:
+        '201':
+          description: Event created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Event'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Insufficient permissions (requires ORGANIZER role)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /events/{id}:
+    patch:
+      summary: Update event
+      tags: [Admin]
+      description: Update event (organizer only, must own event)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                description:
+                  type: string
+                eventDate:
+                  type: string
+                  format: date-time
+                duration:
+                  type: integer
+      responses:
+        '200':
+          description: Event updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Event'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Not event organizer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    delete:
+      summary: Delete event
+      tags: [Admin]
+      description: Delete event (organizer only, must own event)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Event deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Not event organizer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /experiences/create:
+    post:
+      summary: Create experience
+      tags: [Admin]
+      description: Admin-only endpoint for curated content (MVP)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExperienceCreate'
+      responses:
+        '201':
+          description: Experience created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExperienceDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Admin role required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+# ==============================================================================
+# Components
+# ==============================================================================
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT token obtained from /auth/login or /auth/register
+
+  schemas:
+    # Core Entities
+
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        displayName:
+          type: string
+          nullable: true
+        profilePhotoUrl:
+          type: string
+          format: uri
+          nullable: true
+        role:
+          type: string
+          enum: [USER, ORGANIZER, ADMIN]
+        privacyPublicProfile:
+          type: boolean
+        privacyShareReviews:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+
+    ExperiencePreview:
+      type: object
+      description: Abbreviated experience for search results (FR-007)
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        location:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+            coordinates:
+              $ref: '#/components/schemas/GeoPoint'
+        category:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+        difficultyLevel:
+          type: string
+          enum: [EASY, MODERATE, CHALLENGING, EXPERT]
+        primaryPhoto:
+          type: string
+          format: uri
+          nullable: true
+        averageRating:
+          type: number
+          format: float
+          minimum: 1
+          maximum: 5
+          nullable: true
+        reviewCount:
+          type: integer
+          minimum: 0
+
+    ExperienceDetail:
+      type: object
+      description: Complete experience information (FR-008)
+      allOf:
+        - $ref: '#/components/schemas/ExperiencePreview'
+        - type: object
+          properties:
+            description:
+              type: string
+            estimatedDuration:
+              type: integer
+              description: Duration in minutes
+              nullable: true
+            seasonality:
+              type: array
+              items:
+                type: string
+                description: Month numbers (1-12)
+            sustainabilityData:
+              type: object
+              nullable: true
+              description: Flexible JSONB sustainability metadata
+            photos:
+              type: array
+              items:
+                type: string
+                format: uri
+            accessibilityNotes:
+              type: string
+              nullable: true
+            safetyInformation:
+              type: string
+              nullable: true
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+
+    ExperienceCreate:
+      type: object
+      required: [locationId, categoryId, name, description, difficultyLevel, coordinates]
+      properties:
+        locationId:
+          type: string
+          format: uuid
+        categoryId:
+          type: string
+          format: uuid
+        name:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+        difficultyLevel:
+          type: string
+          enum: [EASY, MODERATE, CHALLENGING, EXPERT]
+        estimatedDuration:
+          type: integer
+          nullable: true
+        seasonality:
+          type: array
+          items:
+            type: string
+        sustainabilityData:
+          type: object
+          nullable: true
+        photos:
+          type: array
+          items:
+            type: string
+            format: uri
+        coordinates:
+          $ref: '#/components/schemas/GeoPoint'
+
+    LocationDetail:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        coordinates:
+          $ref: '#/components/schemas/GeoPoint'
+        region:
+          type: string
+          nullable: true
+        country:
+          type: string
+        accessibilityNotes:
+          type: string
+          nullable: true
+        experiences:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExperiencePreview'
+
+    Category:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+
+    Review:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        experienceId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        user:
+          type: object
+          properties:
+            displayName:
+              type: string
+              nullable: true
+            profilePhotoUrl:
+              type: string
+              format: uri
+              nullable: true
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        reviewText:
+          type: string
+          maxLength: 500
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        editedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Set when edited within 24hr window (FR-019a)
+
+    Comment:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        experienceId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        user:
+          type: object
+          properties:
+            displayName:
+              type: string
+              nullable: true
+        commentText:
+          type: string
+          maxLength: 280
+        createdAt:
+          type: string
+          format: date-time
+
+    Event:
+      type: object
+      description: Scheduled activity (FR-024)
+      properties:
+        id:
+          type: string
+          format: uuid
+        organizerId:
+          type: string
+          format: uuid
+        organizer:
+          type: object
+          properties:
+            displayName:
+              type: string
+              nullable: true
+            profilePhotoUrl:
+              type: string
+              format: uri
+              nullable: true
+        experienceId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Mutually exclusive with locationId
+        experienceName:
+          type: string
+          nullable: true
+        locationId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Mutually exclusive with experienceId
+        locationName:
+          type: string
+          nullable: true
+        title:
+          type: string
+        description:
+          type: string
+        eventDate:
+          type: string
+          format: date-time
+        duration:
+          type: integer
+          nullable: true
+          description: Duration in minutes
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    Favorite:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        experienceId:
+          type: string
+          format: uuid
+        experience:
+          $ref: '#/components/schemas/ExperiencePreview'
+        createdAt:
+          type: string
+          format: date-time
+
+    VisitHistory:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        experienceId:
+          type: string
+          format: uuid
+        experience:
+          $ref: '#/components/schemas/ExperiencePreview'
+        visitedAt:
+          type: string
+          format: date-time
+        visibility:
+          type: string
+          enum: [PRIVATE, PUBLIC]
+        consentGiven:
+          type: boolean
+          description: Must be true (FR-028)
+
+    # Utility Schemas
+
+    GeoPoint:
+      type: object
+      description: Geographic coordinates (WGS 84)
+      properties:
+        lat:
+          type: number
+          format: double
+          minimum: -90
+          maximum: 90
+        lon:
+          type: number
+          format: double
+          minimum: -180
+          maximum: 180
+
+    Pagination:
+      type: object
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        limit:
+          type: integer
+          minimum: 1
+        total:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+              description: Machine-readable error code
+            message:
+              type: string
+              description: Human-readable error message
+            details:
+              type: object
+              nullable: true
+              description: Additional error context (validation failures, etc.)
+
+  responses:
+    BadRequest:
+      description: Invalid request (validation failure, malformed JSON)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: VALIDATION_ERROR
+              message: Invalid input parameters
+              details:
+                rating: "Must be integer between 1 and 5"
+
+    Unauthorized:
+      description: Missing or invalid authentication token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: UNAUTHORIZED
+              message: Authentication required
+
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: NOT_FOUND
+              message: Resource not found

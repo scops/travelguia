@@ -1,0 +1,207 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions", "fullTextSearch"]
+  binaryTargets   = ["native", "debian-openssl-1.1.x"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [postgis]
+}
+
+enum UserRole {
+  USER
+  ORGANIZER
+  ADMIN
+}
+
+enum DifficultyLevel {
+  EASY
+  MODERATE
+  CHALLENGING
+  EXPERT
+}
+
+enum VisitVisibility {
+  PRIVATE
+  PUBLIC
+}
+
+model User {
+  id                   String        @id @default(uuid())
+  email                String        @unique
+  passwordHash         String        @map("password_hash")
+  displayName          String?       @map("display_name")
+  profilePhotoUrl      String?       @map("profile_photo_url")
+  role                 UserRole      @default(USER)
+  privacyPublicProfile Boolean       @default(false) @map("privacy_public_profile")
+  privacyShareReviews  Boolean       @default(false) @map("privacy_share_reviews")
+  createdAt            DateTime      @default(now()) @map("created_at")
+  updatedAt            DateTime      @updatedAt @map("updated_at")
+
+  reviews              Review[]
+  comments             Comment[]
+  favorites            Favorite[]
+  eventsOrganized      Event[]       @relation("EventOrganizer")
+  visitHistory         VisitHistory[]
+  sessions             Session[]
+
+  @@map("users")
+}
+
+model Session {
+  id               String   @id @default(uuid())
+  userId           String   @map("user_id")
+  refreshTokenHash String   @map("refresh_token_hash")
+  expiresAt        DateTime @map("expires_at")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model Location {
+  id                String                             @id @default(uuid())
+  name              String
+  coordinates       Unsupported("geography(Point, 4326)")
+  region            String?
+  country           String
+  accessibilityNotes String?                          @map("accessibility_notes")
+
+  experiences       Experience[]
+  events            Event[]
+
+  @@map("locations")
+}
+
+model Category {
+  id          String      @id @default(uuid())
+  name        String      @unique
+  description String?
+
+  experiences Experience[]
+
+  @@map("categories")
+}
+
+model Experience {
+  id                 String        @id @default(uuid())
+  locationId         String        @map("location_id")
+  categoryId         String        @map("category_id")
+  name               String
+  description        String
+  difficultyLevel    DifficultyLevel @map("difficulty_level")
+  estimatedDuration  Int?          @map("estimated_duration")
+  seasonality        String[]      
+  sustainabilityData Json?         @map("sustainability_data")
+  safetyNotes        String?       @map("safety_notes")
+  accessRequirements String?       @map("access_requirements")
+  photos             String[]
+  coordinates        Unsupported("geography(Point, 4326)")
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
+
+  location           Location      @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  category           Category      @relation(fields: [categoryId], references: [id])
+  reviews            Review[]
+  comments           Comment[]
+  favorites          Favorite[]
+  events             Event[]
+  visitHistory       VisitHistory[]
+
+  @@index([locationId])
+  @@index([categoryId])
+  @@index([difficultyLevel])
+  @@map("experiences")
+}
+
+model Review {
+  id          String   @id @default(uuid())
+  experienceId String  @map("experience_id")
+  userId      String   @map("user_id")
+  rating      Int
+  reviewText  String?  @map("review_text")
+  createdAt   DateTime @default(now()) @map("created_at")
+  editedAt    DateTime? @map("edited_at")
+  deletedAt   DateTime? @map("deleted_at")
+
+  experience  Experience @relation(fields: [experienceId], references: [id], onDelete: Cascade)
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([experienceId, userId, createdAt])
+  @@index([experienceId])
+  @@index([userId])
+  @@map("reviews")
+}
+
+model Comment {
+  id          String   @id @default(uuid())
+  experienceId String  @map("experience_id")
+  userId      String   @map("user_id")
+  commentText String   @map("comment_text")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  experience  Experience @relation(fields: [experienceId], references: [id], onDelete: Cascade)
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([experienceId])
+  @@index([userId])
+  @@map("comments")
+}
+
+model Event {
+  id           String   @id @default(uuid())
+  organizerId  String   @map("organizer_id")
+  experienceId String?  @map("experience_id")
+  locationId   String?  @map("location_id")
+  title        String
+  description  String
+  eventDate    DateTime @map("event_date")
+  duration     Int?
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  organizer    User       @relation("EventOrganizer", fields: [organizerId], references: [id], onDelete: Cascade)
+  experience   Experience? @relation(fields: [experienceId], references: [id], onDelete: Cascade)
+  location     Location?   @relation(fields: [locationId], references: [id], onDelete: Cascade)
+
+  // Business rule: service layer validates that exactly one of experienceId/locationId is provided.
+  @@index([eventDate])
+  @@index([organizerId])
+  @@index([experienceId])
+  @@index([locationId])
+  @@map("events")
+}
+
+model Favorite {
+  id          String   @id @default(uuid())
+  userId      String   @map("user_id")
+  experienceId String  @map("experience_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  experience  Experience @relation(fields: [experienceId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, experienceId])
+  @@index([userId])
+  @@map("favorites")
+}
+
+model VisitHistory {
+  id           String          @id @default(uuid())
+  userId       String          @map("user_id")
+  experienceId String          @map("experience_id")
+  visitedAt    DateTime        @map("visited_at")
+  consentGiven Boolean         @map("consent_given")
+  visibility   VisitVisibility @default(PRIVATE)
+
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  experience   Experience @relation(fields: [experienceId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([experienceId])
+  @@map("visit_history")
+}

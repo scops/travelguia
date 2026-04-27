@@ -24,3 +24,6 @@ build/
 .codex/
 .claude/
 .serena/
+.codex/
+.playwright-mcp
+.codex
